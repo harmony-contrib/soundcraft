@@ -7,6 +7,11 @@ license.workspace = true
 rust-version = "1.95"
 repository.workspace = true
 
+[features]
+default = ["upstream-branding"]
+# Embedding hosts may exclude upstream trademark image bytes.
+upstream-branding = []
+
 [dependencies]
 craft-ui.workspace = true
 soundcraft-time.workspace = true
@@ -30,10 +35,10 @@ serde_json.workspace = true
 log.workspace = true
 image.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 zbus = "5"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
 craft-update = { workspace = true }
 
 [dev-dependencies]

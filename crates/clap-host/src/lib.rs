@@ -15,7 +15,7 @@
 //! bounded by the number of distinct installed plugins actually used. Loaded binaries likewise
 //! stay mapped for the life of the process.
 //!
-//! On `wasm32` the crate compiles to stubs: scans are empty and nothing can be created.
+//! On `wasm32` and OpenHarmony the crate compiles to stubs: scans are empty and nothing can be created.
 //!
 //! Plugin state (`clap.state`) round-trips through [`Plugin::save_state`] /
 //! [`Plugin::load_state`] as an opaque blob. Plugin editors (`clap.gui`) open as the plugin's own
@@ -31,15 +31,15 @@
 
 pub mod scan;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 #[allow(unsafe_code)]
 mod ffi;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod plugin;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod registry;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub use plugin::ClapPlugin;
 
 use soundcraft_dsp::{Category, Plugin, PluginInfo};
@@ -86,7 +86,7 @@ pub enum ClapError {
     Unsupported,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod api {
     use super::{ClapDescriptor, ClapError, Path, PathBuf, Plugin, PluginInfo, registry};
 
@@ -116,7 +116,7 @@ mod api {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
 mod api {
     use super::{ClapDescriptor, ClapError, Path, PathBuf, Plugin, PluginInfo};
 

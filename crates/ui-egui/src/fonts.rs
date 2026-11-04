@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 /// (path, ttc index) candidates for regular and bold UI text, by platform.
 const REGULAR: &[(&str, u32)] = &[
+    #[cfg(target_env = "ohos")]
+    ("/system/fonts/HarmonyOS_Sans.ttf", 0),
     ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
     ("/System/Library/Fonts/Helvetica.ttc", 0),
     ("C:\\Windows\\Fonts\\segoeui.ttf", 0),
@@ -50,7 +52,7 @@ const MAX_FONT_BYTES: u64 = 64 << 20;
 /// used: egui cannot read Type 1 or bitmap fonts, which `fc-match` may return on minimal systems.
 /// With `lang`, the match must support that language (`fc-match` always returns its best match,
 /// which is a Latin face when no Korean font is installed).
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
 fn load_from_fontconfig(pattern: &str, lang: Option<&str>) -> Option<FontData> {
     let output = std::process::Command::new("fc-match").args(["--format=%{file}\\n%{index}\\n%{lang}\\n", pattern]).output().ok()?;
     if !output.status.success() {
@@ -84,11 +86,11 @@ fn load(cands: &[(&str, u32)], pattern: &str, lang: Option<&str>, system_fonts: 
     if !system_fonts {
         return None;
     }
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
     if let Some(font) = load_from_fontconfig(pattern, lang) {
         return Some(font);
     }
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    #[cfg(any(not(any(target_os = "linux", target_os = "freebsd")), target_env = "ohos"))]
     let _ = (pattern, lang);
     for (p, idx) in cands {
         if std::fs::metadata(p).is_ok_and(|m| m.len() > MAX_FONT_BYTES) {
@@ -126,6 +128,18 @@ pub fn definitions(system_fonts: bool) -> FontDefinitions {
         bold_family.insert(0, "system-regular".into());
     }
     fonts.families.insert(FontFamily::Name("bold".into()), bold_family);
+    // OHOS supplies these faces at runtime. Load both Han variants into every UI family;
+    // fontconfig and desktop font directories are not available in an Ability sandbox.
+    #[cfg(target_env = "ohos")]
+    for (name, file) in [("system-han-sc", "HarmonyOS_Sans_SC.ttf"), ("system-han-tc", "HarmonyOS_Sans_TC.ttf")] {
+        let path = std::path::Path::new("/system/fonts").join(file);
+        if let Some(font) = load(&[(&path.to_string_lossy(), 0)], "", None, system_fonts) {
+            fonts.font_data.insert(name.into(), Arc::new(font));
+            for family in fonts.families.values_mut() {
+                family.push(name.into());
+            }
+        }
+    }
     if let Some(h) = load(HANGUL, "sans-serif:lang=ko", Some("ko"), system_fonts) {
         fonts.font_data.insert("system-hangul".into(), Arc::new(h));
         for family in fonts.families.values_mut() {

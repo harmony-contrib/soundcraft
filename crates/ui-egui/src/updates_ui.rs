@@ -2,36 +2,36 @@
 
 use crate::SoundApp;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use craft_update::dialog::{CheckResultDialog, CheckResultResponse};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use craft_update::updater::{Action, Status, Updater};
 
 pub(crate) struct Runtime {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     updater: Updater,
     /// The desktop app turns the check at start on; tests and the web build leave it off.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     startup_check: bool,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     check_requested: bool,
     /// The check-result dialog (native) or the web build's notice is showing.
     manual_window_open: bool,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     result_dialog: CheckResultDialog,
 }
 
 impl Default for Runtime {
     fn default() -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             startup_check: false,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             check_requested: false,
             manual_window_open: false,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             result_dialog: CheckResultDialog::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
         }
     }
@@ -39,25 +39,25 @@ impl Default for Runtime {
 
 impl SoundApp {
     /// Whether the app asks for a newer release when it starts (off until the desktop app turns it on).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub fn set_startup_update_check(&mut self, on: bool) {
         self.updates_rt.startup_check = on;
     }
 }
 
 pub(crate) fn check(app: &mut SoundApp) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         app.updates_rt.check_requested = true;
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     {
         app.updates_rt.manual_window_open = true;
     }
 }
 
 pub(crate) fn tick(app: &mut SoundApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         let rt = &mut app.updates_rt;
         if std::mem::take(&mut rt.check_requested) {
@@ -68,12 +68,12 @@ pub(crate) fn tick(app: &mut SoundApp, ctx: &egui::Context) {
         }
         rt.updater.tick(ctx);
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     let _ = (app, ctx);
 }
 
 pub(crate) fn show(app: &mut SoundApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         // The restart helper is scheduled before the app closes, so no update starts over unsaved work or a take being recorded.
         let clean = !app.has_unsaved_changes() && !app.engine.transport.recording;
@@ -101,7 +101,7 @@ pub(crate) fn show(app: &mut SoundApp, ctx: &egui::Context) {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     if app.updates_rt.manual_window_open {
         let mut open = true;
         egui::Window::new("Check for Updates")
@@ -110,7 +110,10 @@ pub(crate) fn show(app: &mut SoundApp, ctx: &egui::Context) {
             .collapsible(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
+                #[cfg(target_arch = "wasm32")]
                 ui.label("Update check is not supported in the web browser.");
+                #[cfg(target_env = "ohos")]
+                ui.label("Install OpenHarmony updates through your app distributor.");
             });
         app.updates_rt.manual_window_open = open;
     }

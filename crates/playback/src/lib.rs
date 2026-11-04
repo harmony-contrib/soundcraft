@@ -6,6 +6,7 @@
 //! the callback through a channel; position and meters come back through atomics and a
 //! `try_lock`ed snapshot, so the callback never blocks. When no device is available the player
 //! falls back to a silent clock thread so the transport, meters and automation still run.
+//! OpenHarmony uses this null backend until a native audio device backend is supplied.
 //!
 //! Surround: the device is opened with as many output channels as it offers, up to the width of
 //! the session's main format. Main channels (SMPTE/WAV order) go to device channels in order; when
@@ -46,15 +47,17 @@ const OLD_SESSIONS: usize = 16;
 pub use soundcraft_mix::{mark_audio_thread, on_audio_thread};
 
 mod callback;
+#[cfg(not(target_env = "ohos"))]
 mod stream;
 
 use callback::{AudioState, Fault, Side, take_meter_snapshot};
-#[cfg(test)]
+#[cfg(all(test, not(target_env = "ohos")))]
 use callback::{STALL, copy_meter_snapshot};
 #[cfg(not(target_arch = "wasm32"))]
 use callback::{guarded_block, stalled};
-#[cfg(test)]
+#[cfg(all(test, not(target_env = "ohos")))]
 use stream::pick_output_config;
+#[cfg(not(target_env = "ohos"))]
 use stream::{Opened, build_output, first_started, open_device, start_stream};
 
 /// Meter values for the UI: the highest peak (and gain reduction) of every block rendered since
@@ -158,9 +161,7 @@ pub struct Player {
     watch: Mutex<Option<(u64, std::time::Instant)>>,
     tx: Sender<Cmd>,
     side: Mutex<Side>,
-    #[cfg(not(target_arch = "wasm32"))]
-    _stream: Option<cpal::Stream>,
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(target_env = "ohos"))]
     _stream: Option<cpal::Stream>,
     pub device_name: String,
     pub device_rate: u32,
@@ -215,7 +216,9 @@ impl Player {
             speed: AtomicU32::new(1000),
             meters: Mutex::new(MeterSnapshot::default()),
         });
+        #[cfg(not(target_env = "ohos"))]
         let want = session.sample_rate.hz();
+        #[cfg(not(target_env = "ohos"))]
         let want_ch = u16::try_from(main_channels(&session)).unwrap_or(2);
         let side_rate = session.sample_rate.as_f64() as f32;
         let new_side = |garbage: Receiver<Vec<Box<dyn Plugin>>>| {
@@ -223,6 +226,14 @@ impl Player {
             side.gone_tracks(&session);
             Mutex::new(side)
         };
+        #[cfg(target_env = "ohos")]
+        {
+            let _ = cfg;
+            let (tx, rx) = channel();
+            let (gtx, grx) = channel();
+            Player::silent_clock_with(shared, tx, rx, Arc::clone(&session), new_side(grx), gtx)
+        }
+        #[cfg(not(target_env = "ohos"))]
         match open_device(want, want_ch, cfg) {
             Ok((device, config, format, name)) => {
                 // The chosen buffer size first; if the device refuses it, its default.
@@ -292,6 +303,7 @@ impl Player {
         }
     }
 
+    #[cfg(any(test, not(target_env = "ohos")))]
     fn silent_clock(
         shared: Arc<Shared>,
         tx: Sender<Cmd>,
@@ -344,6 +356,7 @@ impl Player {
             watch: Mutex::new(None),
             tx,
             side,
+            #[cfg(not(target_env = "ohos"))]
             _stream: None,
             device_name: "No audio device (silent)".into(),
             device_rate: rate,
@@ -367,6 +380,7 @@ impl Player {
             fault: Arc::default(),
             tx,
             side,
+            #[cfg(not(target_env = "ohos"))]
             _stream: None,
             device_name: "No audio device".into(),
             device_rate: session.sample_rate.hz(),
@@ -528,4 +542,39 @@ impl Player {
 }
 
 #[cfg(test)]
+#[cfg(not(target_env = "ohos"))]
 mod tests;
+
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod null_backend_tests {
+    use super::*;
+
+    #[test]
+    fn silent_clock_advances_transport_without_a_device() {
+        let shared = Arc::new(Shared {
+            position: AtomicI64::new(0),
+            playing: AtomicBool::new(false),
+            speed: AtomicU32::new(1000),
+            meters: Mutex::new(MeterSnapshot::default()),
+        });
+        let (tx, rx) = channel();
+        let (gtx, grx) = channel();
+        let player = Player::silent_clock(shared, tx, rx, 96_000, Mutex::new(Side::new(96_000.0, grx)), gtx);
+        assert!(player.silent);
+        assert_eq!((player.device_rate, player.device_channels, player.device_buffer), (96_000, 0, None));
+        player.play(1000, Some(2000), None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while (player.position() < 2000 || player.is_playing()) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(player.position() >= 2000);
+        assert!(!player.is_playing());
+        assert_eq!(player.trouble(), None);
+        #[cfg(target_env = "ohos")]
+        {
+            assert!(devices::audio_systems().is_empty());
+            assert!(record::Recorder::open().is_err());
+        }
+    }
+}

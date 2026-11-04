@@ -13,18 +13,18 @@ pub fn resolve(reported: Option<egui::Theme>, desktop: impl FnOnce() -> Option<e
 /// The desktop's appearance, or `None` when it is unknown or this platform has no portal.
 /// Unit tests never ask the real desktop, so they do not depend on the machine's setting.
 pub fn desktop_theme(ctx: &egui::Context) -> Option<egui::Theme> {
-    #[cfg(all(target_os = "linux", not(test)))]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos"), not(test)))]
     {
         linux::current(ctx)
     }
-    #[cfg(any(not(target_os = "linux"), test))]
+    #[cfg(any(not(target_os = "linux"), target_env = "ohos", test))]
     {
         let _ = ctx;
         None
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 #[cfg_attr(test, allow(dead_code))]
 mod linux {
     use std::sync::atomic::{AtomicU8, Ordering};
@@ -124,7 +124,7 @@ mod tests {
         assert!(!asked.get(), "must not ask the desktop");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     #[test]
     fn portal_color_scheme_codes() {
         assert_eq!(linux::decode(1), Some(egui::Theme::Dark));

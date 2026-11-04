@@ -16,7 +16,7 @@ soundcraft-dsp.workspace = true
 log.workspace = true
 serde.workspace = true
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
 cpal.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -229,8 +229,11 @@ pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
         ui,
         |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("SoundCraft", |ui| {
-                    if ui.button("About SoundCraft").clicked() {
+                if let Some(branding) = app.services.branding {
+                    branding.show_icon(ui, 18.0);
+                }
+                ui.menu_button(app.display_name(), |ui| {
+                    if ui.button(format!("About {}", app.display_name())).clicked() {
                         app.ui.show_about = true;
                     }
                     if ui.button("Check for Updates…").clicked() {

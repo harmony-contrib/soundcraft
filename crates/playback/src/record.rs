@@ -26,6 +26,7 @@ const LIVE_BLOCKS: usize = 1 << 22;
 /// [`LIVE_BLOCK`] frames so far.
 pub type LiveTake = Vec<Vec<(f32, f32)>>;
 
+#[cfg(not(target_env = "ohos"))]
 const RING_SECONDS: usize = 4;
 /// How long a recording input may go without a callback before it counts as gone.
 const STALL: Duration = Duration::from_secs(2);
@@ -51,12 +52,14 @@ struct CaptureRing {
 }
 
 impl CaptureRing {
+    #[cfg(any(test, not(target_env = "ohos")))]
     fn new(capacity: usize) -> CaptureRing {
         let n = capacity.max(2).next_power_of_two();
         CaptureRing { slots: (0..n).map(|_| AtomicU32::new(0)).collect(), mask: n - 1, head: AtomicUsize::new(0), tail: AtomicUsize::new(0) }
     }
 
     /// Queue up to `n` samples (`sample(i)` is the i-th); returns how many fit.
+    #[cfg(any(test, not(target_env = "ohos")))]
     fn push(&self, n: usize, sample: impl Fn(usize) -> f32) -> usize {
         let head = self.head.load(Ordering::Relaxed);
         let n = n.min(self.slots.len().saturating_sub(head.wrapping_sub(self.tail.load(Ordering::Acquire))));
@@ -98,6 +101,7 @@ struct Shared {
 }
 
 impl Shared {
+    #[cfg(any(test, not(target_env = "ohos")))]
     fn new(ring: CaptureRing) -> Shared {
         let (beats, fault, failed) = (AtomicU64::new(0), AtomicU8::new(0), Mutex::new(None));
         Shared { armed: AtomicBool::new(false), ring, dropped: AtomicUsize::new(0), beats, fault, failed }
@@ -105,6 +109,7 @@ impl Shared {
 
     /// Run the input callback's `work`. After a panic in it, the input is broken and does
     /// nothing more.
+    #[cfg(any(test, not(target_env = "ohos")))]
     fn guarded(&self, work: impl FnOnce()) {
         self.beats.fetch_add(1, Ordering::Relaxed);
         if self.fault.load(Ordering::Relaxed) != BROKEN && std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_err() {
@@ -114,6 +119,7 @@ impl Shared {
 
     /// The input callback's work while armed. Samples that don't fit are owed (`owed`) and queued
     /// as silence before the next block, so the take keeps its timing.
+    #[cfg(any(test, not(target_env = "ohos")))]
     fn capture(&self, data: &[f32], owed: &mut usize) {
         *owed -= self.ring.push(*owed, |_| 0.0);
         let kept = if *owed == 0 { self.ring.push(data.len(), |i| data.get(i).copied().map_or(0.0, finite)) } else { 0 };
@@ -126,7 +132,7 @@ pub struct Recorder {
     shared: Arc<Shared>,
     /// Live input for monitoring (always fed while the input stream runs).
     pub monitor: Arc<InputRing>,
-    #[cfg(not(target_os = "freebsd"))]
+    #[cfg(all(not(target_os = "freebsd"), not(target_env = "ohos")))]
     _stream: Option<cpal::Stream>,
     pub device_name: String,
     pub sample_rate: u32,
@@ -139,7 +145,7 @@ pub struct Recorder {
 
 /// The input stream: device samples are converted to f32 in a scratch buffer allocated here (so
 /// the callback never allocates), then feed the monitor ring and, while armed, the capture.
-#[cfg(not(target_os = "freebsd"))]
+#[cfg(all(not(target_os = "freebsd"), not(target_env = "ohos")))]
 fn build_input<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
@@ -194,6 +200,7 @@ where
 /// The input configuration at `rate` when the device offers one: the best sample format first,
 /// then the most channels (so a stereo interface is preferred over a mono one). `None` lets the
 /// caller use the device's default input configuration (the mix resamples when the rates differ).
+#[cfg(not(target_env = "ohos"))]
 fn pick_input_config(configs: &[cpal::SupportedStreamConfigRange], rate: u32) -> Option<cpal::SupportedStreamConfig> {
     configs
         .iter()
@@ -217,7 +224,7 @@ impl Recorder {
     /// Open the input device `audio` chooses (else the default) at its chosen rate and buffer
     /// size when the device offers them, else at the device's defaults. Integer devices (ASIO
     /// drivers usually are) are converted to f32.
-    #[cfg(not(target_os = "freebsd"))]
+    #[cfg(all(not(target_os = "freebsd"), not(target_env = "ohos")))]
     pub fn open_with(audio: &crate::AudioConfig) -> Result<Recorder, String> {
         use cpal::traits::{DeviceTrait, StreamTrait};
         let host = crate::devices::host(audio);
@@ -271,7 +278,7 @@ impl Recorder {
         Ok(Recorder { monitor, shared, _stream: Some(stream), device_name: name, sample_rate: config.sample_rate, channels, writer: None, seen })
     }
 
-    #[cfg(target_os = "freebsd")]
+    #[cfg(any(target_os = "freebsd", target_env = "ohos"))]
     pub fn open_with(_audio: &crate::AudioConfig) -> Result<Recorder, String> {
         Err("recording is not supported on this platform yet".into())
     }
@@ -487,6 +494,7 @@ mod tests {
     }
 
     /// Build a cpal configuration range for tests with a 64..1024-frame buffer.
+    #[cfg(not(target_env = "ohos"))]
     fn range(channels: u16, min: u32, max: u32, format: cpal::SampleFormat) -> cpal::SupportedStreamConfigRange {
         cpal::SupportedStreamConfigRange::new(channels, min, max, cpal::SupportedBufferSize::Range { min: 64, max: 1024 }, format)
     }
@@ -494,6 +502,7 @@ mod tests {
     /// At the chosen rate, input selection prefers the best supported format, then more channels; a rate the device
     /// does not offer returns `None` so the caller can fall back.
     #[test]
+    #[cfg(not(target_env = "ohos"))]
     fn input_config_prefers_the_best_format_then_more_channels_at_the_chosen_rate() {
         let configs = [
             range(1, 44_100, 192_000, cpal::SampleFormat::I32),
@@ -512,7 +521,7 @@ mod tests {
         Recorder {
             shared: Arc::clone(shared),
             monitor: InputRing::new(1, 48_000),
-            #[cfg(not(target_os = "freebsd"))]
+            #[cfg(all(not(target_os = "freebsd"), not(target_env = "ohos")))]
             _stream: None,
             device_name: "Mic In".into(),
             sample_rate: 48_000,

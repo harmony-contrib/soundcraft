@@ -6,9 +6,12 @@
 
 /// SoundCraft as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
+    #[cfg(feature = "upstream-branding")]
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.soundcraft.png")),
+    #[cfg(not(feature = "upstream-branding"))]
+    icon_png: None,
     accent: Some([0x1f, 0xa5, 0xc9]),
     ..craft_update::suite::SOUNDCRAFT
 };
@@ -57,6 +60,8 @@ pub use panels::video_window;
 pub use panels::windows;
 
 mod app;
+mod branding;
+pub use branding::Branding;
 mod services;
 mod state;
 

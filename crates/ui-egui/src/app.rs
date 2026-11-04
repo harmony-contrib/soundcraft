@@ -137,6 +137,12 @@ impl SoundApp {
     /// Each host iteration starts with `raw_input_hook`; its editor-poll admission prevents an
     /// empty queue on a discarded pass from ending a still-active plugin gesture.
     pub fn logic(&mut self, ctx: &egui::Context) {
+        if self.services.branding.is_some() {
+            let title = self.window_title();
+            if ctx.input(|input| input.viewport().title.as_deref() != Some(title.as_str())) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+            }
+        }
         // Fonts set now take effect next frame, so draw only from the frame after.
         if !self.fonts_ready {
             if self.fonts_installed {

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 /// paths as picked: the caller converts one to text where a command takes it ([`crate::dialogs::unicode`]).
 #[derive(Default)]
 pub struct Services {
+    /// Optional identity of the embedding application; upstream contributor credits are retained.
+    pub branding: Option<crate::Branding>,
     pub pick_open: Option<Box<dyn Fn(&str, &[&str]) -> Option<PathBuf>>>,
     /// The purpose and the file to start from.
     pub pick_save: Option<Box<dyn Fn(&str, &Path) -> Option<PathBuf>>>,

@@ -18,7 +18,7 @@
 //! bounded by the number of distinct installed plugins actually used. Loaded binaries likewise
 //! stay mapped for the life of the process (module exit functions are never called).
 //!
-//! On `wasm32` the crate compiles to stubs: scans are empty and nothing can be created.
+//! On `wasm32` and OpenHarmony the crate compiles to stubs: scans are empty and nothing can be created.
 //!
 //! Plugin state: [`Plugin::save_state`] stores the component state and the controller state in
 //! one blob (`SCV3` + length-prefixed parts); [`Plugin::load_state`] restores both (a bare
@@ -43,15 +43,15 @@
 
 pub mod scan;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 #[allow(unsafe_code)]
 mod ffi;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod plugin;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod registry;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub use plugin::Vst3Plugin;
 
 use soundcraft_dsp::{Category, Plugin, PluginInfo};
@@ -112,7 +112,7 @@ pub enum Vst3Error {
     Unsupported,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod api {
     use super::{Path, PathBuf, Plugin, PluginInfo, Vst3Descriptor, Vst3Error, ffi, registry};
 
@@ -145,7 +145,7 @@ mod api {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
 mod api {
     use super::{Path, PathBuf, Plugin, PluginInfo, Vst3Descriptor, Vst3Error};
 
@@ -226,7 +226,7 @@ pub fn instantiate(id: &str) -> Result<Box<dyn Plugin>, Vst3Error> {
 
 /// Like [`instantiate`], but returns the concrete [`Vst3Plugin`] (for its extra methods, such
 /// as [`Vst3Plugin::editor_size`]).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub fn instantiate_plugin(id: &str) -> Result<Vst3Plugin, Vst3Error> {
     registry::instantiate_plugin(id)
 }
