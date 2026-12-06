@@ -1618,3 +1618,107 @@ fn assert_history_unchanged(
     assert_eq!(app.engine.undo_history(), history);
     assert_eq!(&app.engine.journal, journal);
 }
+
+#[test]
+fn async_file_dialog_updates_targets_and_does_not_block() {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::sync::mpsc;
+
+    use soundcraft_audio_io::FileFormat;
+
+    use crate::{FileDialogAnswer, FileDialogRequest, FileDialogTarget, dialogs::Dialog};
+
+    let requests: Rc<RefCell<Vec<FileDialogRequest>>> = Rc::default();
+    let sender: Rc<RefCell<Option<mpsc::Sender<FileDialogAnswer>>>> = Rc::default();
+    let req_log = Rc::clone(&requests);
+    let sender_slot = Rc::clone(&sender);
+    let services = Services {
+        file_dialog: Some(Box::new(move |req| {
+            req_log.borrow_mut().push(req);
+            let (tx, rx) = mpsc::channel();
+            *sender_slot.borrow_mut() = Some(tx);
+            rx
+        })),
+        ..Services::default()
+    };
+
+    let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, services);
+    let ctx = egui::Context::default();
+
+    // BounceFile: non-blocking request updates both path and extension format when answered.
+    app.dialogs.open =
+        Some(Dialog::Bounce { path: "/tmp/init.wav".into(), format: FileFormat::Wav, bit_depth: "24".into(), normalize: false, dither: false });
+    app.start_file_dialog(
+        FileDialogRequest::Save { purpose: "file.bounce_mix".into(), default: PathBuf::from("/tmp/init.wav") },
+        FileDialogTarget::BounceFile,
+    );
+    assert!(app.pending_file_dialog.is_some());
+
+    // Duplicate pick is refused non-destructively while one is pending.
+    app.start_file_dialog(FileDialogRequest::Folder { default: PathBuf::from("/tmp") }, FileDialogTarget::PathPrompt);
+    assert_eq!(app.ui.status, "A file dialog is already open.");
+    assert_eq!(requests.borrow().len(), 1);
+
+    // Polling before an answer arrives leaves the dialog pending and returns immediately.
+    app.logic(&ctx);
+    assert!(app.pending_file_dialog.is_some());
+
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(PathBuf::from("/tmp/final_mix.flac"))));
+    }
+    app.logic(&ctx);
+    assert!(app.pending_file_dialog.is_none());
+    assert!(matches!(
+        &app.dialogs.open,
+        Some(Dialog::Bounce { path, format, .. }) if path == "/tmp/final_mix.flac" && *format == FileFormat::Flac
+    ));
+
+    // PathPrompt: Folder pick populates the open PathPrompt dialog.
+    app.dialogs.open = Some(Dialog::PathPrompt { cmd: "file.import_aaf".into(), title: "Import".into(), path: String::new(), key: "path".into() });
+    app.start_file_dialog(FileDialogRequest::Folder { default: PathBuf::from("/tmp") }, FileDialogTarget::PathPrompt);
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(PathBuf::from("/tmp/stems"))));
+    }
+    app.logic(&ctx);
+    assert!(matches!(
+        &app.dialogs.open,
+        Some(Dialog::PathPrompt { path, .. }) if path == "/tmp/stems"
+    ));
+
+    // Cancel leaves state untouched; error updates status.
+    app.ui.status.clear();
+    app.start_file_dialog(FileDialogRequest::Folder { default: PathBuf::from("/tmp") }, FileDialogTarget::PathPrompt);
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(None));
+    }
+    app.logic(&ctx);
+    assert!(app.ui.status.is_empty());
+
+    app.start_file_dialog(
+        FileDialogRequest::Open { purpose: "mix.sampler_load".into(), extensions: vec!["wav".into()] },
+        FileDialogTarget::SamplerLoad(TrackId(1)),
+    );
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Err("picker permission denied".into()));
+    }
+    app.logic(&ctx);
+    assert_eq!(app.ui.status, "picker permission denied");
+
+    // SamplerLoad follow-up invokes mix.sampler_load when answered with a path.
+    app.ui.status.clear();
+    let tid = app.engine.session().tracks.first().map_or(TrackId(1), |t| t.id);
+    app.start_file_dialog(
+        FileDialogRequest::Open { purpose: "mix.sampler_load".into(), extensions: vec!["wav".into()] },
+        FileDialogTarget::SamplerLoad(tid),
+    );
+    let nonexistent = std::env::temp_dir().join(format!("soundcraft-missing-{}.wav", std::process::id()));
+    let _ = std::fs::remove_file(&nonexistent);
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(nonexistent)));
+    }
+    app.logic(&ctx);
+    assert!(app.pending_file_dialog.is_none());
+    assert!(!app.ui.status.is_empty());
+}

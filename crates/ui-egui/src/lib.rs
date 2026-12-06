@@ -67,7 +67,7 @@ mod state;
 
 #[cfg(test)]
 use app::{automation_step_due, editor_changes, editor_states_due, failed_plugin_status};
-pub use services::Services;
+pub use services::{FileDialogAnswer, FileDialogRequest, Services};
 pub use state::{DragSource, MainWindow};
 
 /// UI state (serde, so agents can read and set it).
@@ -362,6 +362,7 @@ pub struct SoundApp {
     /// Gestures whose reply waits for their events to be applied by a UI pass, in request order.
     gesture_acks: VecDeque<control::GestureAck>,
     pending_shots: Vec<control::PendingShot>,
+    pending_file_dialog: Option<PendingFileDialog>,
     /// Session identity for screenshot/request binding; changes when the open session is replaced.
     doc_epoch: u64,
     /// Fresh viewport geometry from the host's raw input, including hidden logic-only ticks.
@@ -431,6 +432,17 @@ pub struct SoundApp {
 
 #[cfg(test)]
 type EditorPollFixture = Box<dyn FnMut(&mut Vec<(TrackId, usize)>) -> (Vec<soundcraft_playback::EditorEdit>, soundcraft_playback::PluginStates)>;
+
+pub(crate) enum FileDialogTarget {
+    BounceFile,
+    PathPrompt,
+    SamplerLoad(TrackId),
+}
+
+pub(crate) struct PendingFileDialog {
+    rx: Receiver<FileDialogAnswer>,
+    target: FileDialogTarget,
+}
 
 #[cfg(test)]
 mod tests;

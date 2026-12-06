@@ -286,18 +286,25 @@ fn bounce_file_row(app: &mut SoundApp, ui: &mut egui::Ui, path: &mut String, for
     ui.horizontal(|ui| {
         ui.label("File");
         crate::widgets::named_text_field(ui.add(egui::TextEdit::singleline(path).desired_width(420.0)), "File");
-        if let Some(pick) = &app.services.pick_save
-            && ui.button("Browse…").clicked()
-            && let Some(p) = pick("file.bounce_mix", std::path::Path::new(path.as_str()))
-        {
-            match unicode(&p) {
-                Ok(text) => {
-                    *path = text.to_owned();
-                    if let Some(picked) = p.extension().and_then(std::ffi::OsStr::to_str).and_then(FileFormat::from_write_extension) {
-                        *format = picked;
+        if app.services.can_pick_save() && ui.button("Browse…").clicked() {
+            let default = std::path::PathBuf::from(path.as_str());
+            if app.services.file_dialog.is_some() {
+                app.start_file_dialog(
+                    crate::FileDialogRequest::Save { purpose: "file.bounce_mix".into(), default },
+                    crate::FileDialogTarget::BounceFile,
+                );
+            } else if let Some(pick) = &app.services.pick_save
+                && let Some(p) = pick("file.bounce_mix", &default)
+            {
+                match unicode(&p) {
+                    Ok(text) => {
+                        *path = text.to_owned();
+                        if let Some(picked) = p.extension().and_then(std::ffi::OsStr::to_str).and_then(FileFormat::from_write_extension) {
+                            *format = picked;
+                        }
                     }
+                    Err(e) => app.ui.status = e.to_string(),
                 }
-                Err(e) => app.ui.status = e.to_string(),
             }
         }
     });
@@ -307,28 +314,38 @@ fn bounce_file_row(app: &mut SoundApp, ui: &mut egui::Ui, path: &mut String, for
 fn path_prompt_form(app: &mut SoundApp, ui: &mut egui::Ui, cmd: &str, path: &mut String, key: &str, enter: bool) -> Option<(String, Value)> {
     crate::widgets::named_text_field(ui.add(egui::TextEdit::singleline(path).desired_width(420.0)), "Path");
     let mut picked = None;
-    if let Some(pick) = &app.services.pick_open
-        && cmd != "session.save_as"
-        && cmd != "session.save_copy"
-        && key != "dir"
-        && ui.button("Browse…").clicked()
-        && let Some(p) = pick(cmd, &[])
-    {
-        picked = Some(p);
+    let is_save = cmd == "session.save_as" || cmd == "session.save_copy";
+    if !is_save && key != "dir" && app.services.can_pick_open() && ui.button("Browse…").clicked() {
+        if app.services.file_dialog.is_some() {
+            app.start_file_dialog(
+                crate::FileDialogRequest::Open { purpose: cmd.to_owned(), extensions: Vec::new() },
+                crate::FileDialogTarget::PathPrompt,
+            );
+        } else if let Some(pick) = &app.services.pick_open
+            && let Some(p) = pick(cmd, &[])
+        {
+            picked = Some(p);
+        }
     }
-    if let Some(pick) = &app.services.pick_folder
-        && key == "dir"
-        && ui.button("Browse…").clicked()
-        && let Some(p) = pick(std::path::Path::new(path.as_str()))
-    {
-        picked = Some(p);
+    if key == "dir" && app.services.can_pick_folder() && ui.button("Browse…").clicked() {
+        let default = std::path::PathBuf::from(path.as_str());
+        if app.services.file_dialog.is_some() {
+            app.start_file_dialog(crate::FileDialogRequest::Folder { default }, crate::FileDialogTarget::PathPrompt);
+        } else if let Some(pick) = &app.services.pick_folder
+            && let Some(p) = pick(&default)
+        {
+            picked = Some(p);
+        }
     }
-    if let Some(pick) = &app.services.pick_save
-        && (cmd == "session.save_as" || cmd == "session.save_copy")
-        && ui.button("Browse…").clicked()
-        && let Some(p) = pick(cmd, std::path::Path::new(path.as_str()))
-    {
-        picked = Some(p);
+    if is_save && app.services.can_pick_save() && ui.button("Browse…").clicked() {
+        let default = std::path::PathBuf::from(path.as_str());
+        if app.services.file_dialog.is_some() {
+            app.start_file_dialog(crate::FileDialogRequest::Save { purpose: cmd.to_owned(), default }, crate::FileDialogTarget::PathPrompt);
+        } else if let Some(pick) = &app.services.pick_save
+            && let Some(p) = pick(cmd, &default)
+        {
+            picked = Some(p);
+        }
     }
     match picked.as_deref().map(unicode) {
         Some(Ok(text)) => *path = text.to_owned(),

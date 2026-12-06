@@ -86,6 +86,7 @@ impl SoundApp {
             control_rx: None,
             gesture_acks: VecDeque::new(),
             pending_shots: Vec::new(),
+            pending_file_dialog: None,
             doc_epoch: 0,
             host_geometry: None,
             last_tick: None,
@@ -127,6 +128,49 @@ impl SoundApp {
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {
         self.control_rx = Some(rx);
         self
+    }
+
+    pub(crate) fn start_file_dialog(&mut self, request: crate::FileDialogRequest, target: crate::FileDialogTarget) {
+        let Some(dialog) = &self.services.file_dialog else { return };
+        if self.pending_file_dialog.is_some() {
+            self.ui.status = "A file dialog is already open.".to_owned();
+            return;
+        }
+        self.pending_file_dialog = Some(crate::PendingFileDialog { rx: dialog(request), target });
+    }
+
+    pub(crate) fn poll_file_dialog(&mut self) {
+        let Some(pending) = self.pending_file_dialog.take() else { return };
+        match pending.rx.try_recv() {
+            Ok(Ok(Some(picked))) => match crate::dialogs::unicode(&picked) {
+                Ok(text) => match pending.target {
+                    crate::FileDialogTarget::BounceFile => {
+                        if let Some(crate::dialogs::Dialog::Bounce { path, format, .. }) = self.dialogs.open.as_mut() {
+                            *path = text.to_owned();
+                            if let Some(fmt) =
+                                picked.extension().and_then(std::ffi::OsStr::to_str).and_then(soundcraft_audio_io::FileFormat::from_write_extension)
+                            {
+                                *format = fmt;
+                            }
+                        }
+                    }
+                    crate::FileDialogTarget::PathPrompt => {
+                        if let Some(crate::dialogs::Dialog::PathPrompt { path, .. }) = self.dialogs.open.as_mut() {
+                            *path = text.to_owned();
+                        }
+                    }
+                    crate::FileDialogTarget::SamplerLoad(tid) => {
+                        let _ = self.run("mix.sampler_load", json!({"track": tid.0, "path": text}));
+                    }
+                },
+                Err(error) => self.ui.status = error.to_string(),
+            },
+            Ok(Ok(None)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            Ok(Err(error)) => self.ui.status = error,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.pending_file_dialog = Some(pending);
+            }
+        }
     }
 
     /// Per-frame logic: control channel, transport, document sync.
@@ -176,6 +220,7 @@ impl SoundApp {
         self.last_frame = Some(self.uptime);
         crate::control::expire_gestures(self);
         crate::control::drain(self, ctx);
+        self.poll_file_dialog();
         self.note_recent_session();
         self.apply_editor_edits();
         // A multi-pass frame runs this logic once per pass; bounce slices and background-import
