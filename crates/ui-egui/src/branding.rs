@@ -36,6 +36,10 @@ impl crate::SoundApp {
         self.services.branding.map_or("SoundCraft", |branding| branding.name)
     }
 
+    pub(crate) fn about_title(&self) -> String {
+        crate::localization::text("About SoundCraft").replace("SoundCraft", self.display_name())
+    }
+
     /// Window title for an embedding shell, including the session's unsaved state.
     pub fn window_title(&self) -> String {
         format!("{}{} — {}", self.engine.session().name, if self.engine.is_dirty() { " *" } else { "" }, self.display_name())
@@ -60,13 +64,14 @@ mod tests {
         assert_eq!(app.window_title(), "SoundCraft session * — Sonune");
         app.ui.show_about = true;
         app.set_system_fonts(false);
-        let mut harness = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-            |ui, app: &mut SoundApp| {
-                app.logic(&ui.ctx().clone());
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness =
+            Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
+                |ui, app: &mut SoundApp| {
+                    app.logic(&ui.ctx().clone());
+                    app.ui(ui);
+                },
+                app,
+            );
         harness.run_steps(5);
         assert!(harness.query_by_label("About Sonune").is_some());
         assert!(harness.query_by_label("Based on SoundCraft; original credits retained.").is_some());

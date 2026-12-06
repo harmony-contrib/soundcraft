@@ -7,37 +7,47 @@ pub(super) fn about(app: &mut SoundApp, ctx: &egui::Context) {
         return;
     }
     let tab_id = egui::Id::unique("about_tab");
-    egui::Window::new(format!("About {}", app.display_name())).open(&mut open).default_size(vec2(640.0, 420.0)).collapsible(false).show(ctx, |ui| {
-        let mut tab = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
-        ui.horizontal(|ui| {
-            for (i, l) in (0u8..).zip(["About", "Contributors", "Models"]) {
-                if ui.selectable_label(tab == i, l).clicked() {
-                    tab = i;
+    egui::Window::new(app.about_title())
+        .id(egui::Id::unique("About SoundCraft"))
+        .open(&mut open)
+        .default_size(vec2(820.0, 420.0))
+        .collapsible(false)
+        .show(ctx, |ui| {
+            let mut tab = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
+            ui.horizontal(|ui| {
+                for (i, l) in (0u8..).zip(["About", "Contributors", "Models"]) {
+                    if ui.selectable_label(tab == i, crate::localization::text(l)).clicked() {
+                        tab = i;
+                    }
+                }
+            });
+            ui.data_mut(|d| d.insert_temp(tab_id, tab));
+            ui.separator();
+            match tab {
+                1 => crate::credits::contributors_ui(ui),
+                2 => crate::credits::models_ui(ui),
+                _ => {
+                    if let Some(branding) = app.services.branding {
+                        branding.show_icon(ui, 48.0);
+                    }
+                    let channel = app.services.branding.map_or_else(|| crate::os_window::name_for(crate::os_window::identity()), |b| b.name);
+                    ui.label(egui::RichText::new(channel).font(bold(22.0)));
+                    ui.label(crate::localized_format!("Version {}", crate::build_version()));
+                    if crate::os_window::identity() == crate::os_window::LaunchIdentity::NightlyV1 {
+                        ui.label(crate::localization::text("Updated by ArtCraft Launcher."));
+                        ui.hyperlink_to(crate::localization::text("Report a problem"), "https://github.com/storytold/soundcraft/issues");
+                    }
+                    if let Some(branding) = app.services.branding {
+                        ui.label(branding.attribution);
+                        return;
+                    }
+                    ui.label(crate::localization::text("An open-source digital audio workstation from the ArtCraft team."));
+                    ui.label(crate::localization::text("Dual-licensed MIT OR Apache-2.0. Made with Rust and egui."));
+                    ui.hyperlink_to("getartcraft.com/apps/soundcraft", "https://getartcraft.com/apps/soundcraft");
+                    ui.hyperlink_to(crate::localization::text("Join us on Discord"), "https://discord.gg/artcraft");
                 }
             }
         });
-        ui.data_mut(|d| d.insert_temp(tab_id, tab));
-        ui.separator();
-        match tab {
-            1 => crate::credits::contributors_ui(ui),
-            2 => crate::credits::models_ui(ui),
-            _ => {
-                if let Some(branding) = app.services.branding {
-                    branding.show_icon(ui, 48.0);
-                }
-                ui.label(egui::RichText::new(app.display_name()).font(bold(22.0)));
-                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-                if let Some(branding) = app.services.branding {
-                    ui.label(branding.attribution);
-                } else {
-                    ui.label("An open-source digital audio workstation from the ArtCraft team.");
-                    ui.label("Dual-licensed MIT OR Apache-2.0. Made with Rust and egui.");
-                    ui.hyperlink_to("getartcraft.com/apps/soundcraft", "https://getartcraft.com/apps/soundcraft");
-                    ui.hyperlink_to("Join us on Discord", "https://discord.gg/artcraft");
-                }
-            }
-        }
-    });
     app.ui.show_about = open;
 }
 
@@ -46,11 +56,15 @@ pub(super) fn session_info(app: &mut SoundApp, ctx: &egui::Context) {
     if !open {
         return;
     }
-    egui::Window::new("Session Info").open(&mut open).default_size(vec2(480.0, 360.0)).show(ctx, |ui| {
-        let text = soundcraft_engine::inspect::session_text(&app.engine);
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(egui::RichText::new(text).font(mono(11.0)));
+    egui::Window::new(crate::localization::text("Session Info"))
+        .id(egui::Id::unique("Session Info"))
+        .open(&mut open)
+        .default_size(vec2(480.0, 360.0))
+        .show(ctx, |ui| {
+            let text = soundcraft_engine::inspect::session_text(&app.engine);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.label(egui::RichText::new(text).font(mono(11.0)));
+            });
         });
-    });
     app.ui.show_session_info = open;
 }
