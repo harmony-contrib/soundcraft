@@ -131,6 +131,11 @@ pub(super) fn overlay(app: &mut SoundApp, ui: &mut Ui, tl: Rect, area: Rect) {
         let x = x_of(s, tl, *to);
         painter.line_segment([pos2(x, r[1]), pos2(x, r[3])], Stroke::new(2.0, Color32::WHITE));
     }
+    if let Some(Gesture::ZoomBox { start, end: Some(end) }) = &app.gesture {
+        let r = Rect::from_min_max(pos2(start.min(*end), tl.min.y), pos2(start.max(*end), tl.max.y));
+        painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(t.selection.r(), t.selection.g(), t.selection.b(), 48));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, t.selection), StrokeKind::Inside);
+    }
     if let Some(at) = scroll_to {
         let _ = app.engine.execute("view.scroll", &json!({"to": at}));
     }

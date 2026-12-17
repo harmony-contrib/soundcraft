@@ -317,7 +317,7 @@ pub enum Gesture {
     Pencil { track: TrackId, points: Vec<(Samples, f32)> },
     Breakpoint { track: TrackId, param: soundcraft_model::AutoParam, at: Samples },
     MidiClip { track: TrackId, from: Samples, to: Samples },
-    ZoomBox { start: f32 },
+    ZoomBox { start: f32, end: Option<f32> },
 }
 
 pub struct SoundApp {
