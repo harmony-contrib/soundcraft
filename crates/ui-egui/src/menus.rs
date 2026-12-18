@@ -278,6 +278,10 @@ pub fn tree() -> Vec<MenuNode> {
 }
 
 pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
+    menu_bar_with_app_menu(app, ui, !cfg!(target_env = "ohos"));
+}
+
+fn menu_bar_with_app_menu(app: &mut SoundApp, ui: &mut egui::Ui, show_app_menu: bool) {
     let t = crate::theme::Tokens::current();
     let menu_entries_enabled = !app.ui.show_preferences;
     let preferences_enabled = preferences_menu_enabled(app);
@@ -285,33 +289,35 @@ pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
         ui,
         |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                if let Some(branding) = app.services.branding {
-                    branding.show_icon(ui, 18.0);
-                }
-                ui.menu_button(app.services.branding.map_or_else(|| crate::localization::text("SoundCraft"), |b| b.name), |ui| {
-                    ui.add_enabled_ui(menu_entries_enabled, |ui| {
-                        if ui.button(app.about_title()).clicked() {
-                            app.ui.show_about = true;
-                        }
-                        if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
-                            let _ = app.run("setup.preferences", json!({"value": true}));
-                        }
-                        // Nightly has no in-app updater: ArtCraft Launcher installs and updates it.
-                        if app.update_services_allowed() && ui.button(crate::localization::text("Check for Updates…")).clicked() {
-                            let _ = app.run("app.checkForUpdates", json!({}));
-                        }
-                        if ui.button(crate::localization::text("Session Info")).clicked() {
-                            app.ui.show_session_info = true;
-                        }
-                        if ui.button(crate::localization::text("Session Audio Health")).clicked() {
-                            let _ = app.run("window.audio_health", json!({"value": true}));
-                        }
-                        ui.separator();
-                        if ui.button(crate::localization::text("Quit")).clicked() {
-                            let _ = crate::dialogs::run_or_ask(app, "app.quit", json!({}));
-                        }
+                if show_app_menu {
+                    if let Some(branding) = app.services.branding {
+                        branding.show_icon(ui, 18.0);
+                    }
+                    ui.menu_button(app.services.branding.map_or_else(|| crate::localization::text("SoundCraft"), |b| b.name), |ui| {
+                        ui.add_enabled_ui(menu_entries_enabled, |ui| {
+                            if ui.button(app.about_title()).clicked() {
+                                app.ui.show_about = true;
+                            }
+                            if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
+                                let _ = app.run("setup.preferences", json!({"value": true}));
+                            }
+                            // Nightly has no in-app updater: ArtCraft Launcher installs and updates it.
+                            if app.update_services_allowed() && ui.button(crate::localization::text("Check for Updates…")).clicked() {
+                                let _ = app.run("app.checkForUpdates", json!({}));
+                            }
+                            if ui.button(crate::localization::text("Session Info")).clicked() {
+                                app.ui.show_session_info = true;
+                            }
+                            if ui.button(crate::localization::text("Session Audio Health")).clicked() {
+                                let _ = app.run("window.audio_health", json!({"value": true}));
+                            }
+                            ui.separator();
+                            if ui.button(crate::localization::text("Quit")).clicked() {
+                                let _ = crate::dialogs::run_or_ask(app, "app.quit", json!({}));
+                            }
+                        });
                     });
-                });
+                }
                 let extra = ui_aliases();
                 for root in tree() {
                     ui.menu_button(crate::localization::text(&root.label), |ui| {
@@ -324,6 +330,22 @@ pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
                                     }
                                     if c.path == "Track > New..." {
                                         instrument_menu(app, ui);
+                                    }
+                                }
+                                if !show_app_menu && root.path == "File" {
+                                    ui.separator();
+                                    let quit = egui::Button::new(crate::localization::text("Quit"))
+                                        .shortcut_text(crate::shortcuts::display_shortcut("Cmd+Q", ui.ctx().os().is_mac()));
+                                    if ui.add(quit).clicked() {
+                                        let _ = crate::dialogs::run_or_ask(app, "app.quit", json!({}));
+                                        ui.close();
+                                    }
+                                }
+                                if !show_app_menu && root.path == "Edit" {
+                                    ui.separator();
+                                    if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
+                                        let _ = app.run("setup.preferences", json!({"value": true}));
+                                        ui.close();
                                     }
                                 }
                                 if root.path == "AudioSuite" {
@@ -345,6 +367,29 @@ pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
                                     }
                                 }
                             })
+                        });
+                    });
+                }
+                if !show_app_menu {
+                    ui.menu_button(crate::localization::text("Help"), |ui| {
+                        ui.add_enabled_ui(menu_entries_enabled, |ui| {
+                            if ui.button(crate::localization::text("Session Info")).clicked() {
+                                app.ui.show_session_info = true;
+                                ui.close();
+                            }
+                            if ui.button(crate::localization::text("Session Audio Health")).clicked() {
+                                let _ = app.run("window.audio_health", json!({"value": true}));
+                                ui.close();
+                            }
+                            if app.update_services_allowed() && ui.button(crate::localization::text("Check for Updates…")).clicked() {
+                                let _ = app.run("app.checkForUpdates", json!({}));
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui.button(app.about_title()).clicked() {
+                                app.ui.show_about = true;
+                                ui.close();
+                            }
                         });
                     });
                 }
@@ -1347,5 +1392,29 @@ mod tests {
         ] {
             assert_eq!(retired_feature_label(label), None, "{label}");
         }
+    }
+
+    #[test]
+    fn menu_bar_without_app_menu_exposes_help_instead_of_app_name_button() {
+        let mut app = SoundApp::new(
+            soundcraft_engine::Engine::default(),
+            None,
+            Services { branding: Some(crate::Branding { name: "Sonune", icon_png: &[], attribution: "" }), ..Default::default() },
+        );
+        let ctx = egui::Context::default();
+        let mut labels = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            menu_bar_with_app_menu(&mut app, ui, false);
+        });
+        output.textures_delta.clear();
+        for shape in output.shapes {
+            if let egui::Shape::Text(text) = shape.shape {
+                labels.push(text.galley.text().to_owned());
+            }
+        }
+        assert!(!labels.iter().any(|l| l == "Sonune"), "unexpected app menu button in {labels:?}");
+        assert!(labels.iter().any(|l| l == "File"), "missing File menu in {labels:?}");
+        assert!(labels.iter().any(|l| l == "Edit"), "missing Edit menu in {labels:?}");
+        assert!(labels.iter().any(|l| l == "Help"), "missing Help menu in {labels:?}");
     }
 }
