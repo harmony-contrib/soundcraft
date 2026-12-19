@@ -23,6 +23,19 @@ impl SoundApp {
         self.engine.is_dirty() || !self.editor_states.is_empty()
     }
 
+    /// How long until [`Self::autosave`] is due with something to write, while it will be. OpenHarmony wakes an idle
+    /// window only for that, rather than once a second.
+    #[cfg(target_env = "ohos")]
+    pub(super) fn autosave_wait(&self) -> Option<f32> {
+        self.autosave_dir.as_ref()?;
+        let last = self.last_autosave?;
+        if !self.has_unsaved_changes() || self.engine.transport.recording {
+            return None;
+        }
+        // `autosave` counts whole seconds, so wake just past the due second; never a busy loop.
+        Some((121.0 - last.elapsed().as_secs_f32()).max(0.05))
+    }
+
     /// Every two minutes, copy a modified session to the autosave folder (not while recording).
     /// Timed by the wall clock: egui's stands still while the window is hidden.
     pub(crate) fn autosave(&mut self) {

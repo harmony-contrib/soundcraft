@@ -37,27 +37,36 @@ pub(super) fn overlay(app: &mut SoundApp, ui: &mut Ui, tl: Rect, area: Rect) {
     let sel = s.edit.selection;
     // The insertion point blinks while playing too, standing still at its place
     // while the playhead (its own colour) moves on, like the incumbent.
-    if sel.is_empty() {
+    if sel.is_empty() && !s.edit.selected_tracks.is_empty() {
         let x = x_of(s, tl, sel.start);
-        let now = ui.input(|i| i.time);
-        let (id, key) = (ui.scope_id().with("insertion_blink"), (sel.start, s.edit.selected_tracks.clone()));
-        let since = ui.ctx().data_mut(|d| {
-            let (last, since) = d.get_temp_mut_or_insert_with(id, || (key.clone(), now));
-            if *last != key {
-                *last = key;
-                *since = now;
-            }
-            *since
-        });
-        let phase = (now - since) * 2.0;
-        if (phase as i64) % 2 == 0 {
+        // Only an insertion point in view, in a focused window, blinks: one scrolled off or in a window in the
+        // background stands still, so an idle window asks for no frames twice a second.
+        let in_view = tl.x_range().contains(x);
+        let focused = ui.input(|i| i.viewport().focused) != Some(false);
+        let shown = if in_view && focused {
+            let now = ui.input(|i| i.time);
+            let (id, key) = (ui.scope_id().with("insertion_blink"), (sel.start, s.edit.selected_tracks.clone()));
+            let since = ui.ctx().data_mut(|d| {
+                let (last, since) = d.get_temp_mut_or_insert_with(id, || (key.clone(), now));
+                if *last != key {
+                    *last = key;
+                    *since = now;
+                }
+                *since
+            });
+            let phase = (now - since) * 2.0;
+            ui.ctx().request_repaint_after_secs(((1.0 - phase.fract()) / 2.0) as f32);
+            (phase as i64) % 2 == 0
+        } else {
+            in_view
+        };
+        if shown {
             for (id, r) in &app.edit_layout.rows {
                 if s.edit.selected_tracks.contains(&TrackId(*id)) {
                     painter.line_segment([pos2(x, r[1].max(tl.min.y)), pos2(x, r[3])], Stroke::new(1.0, t.insertion));
                 }
             }
         }
-        ui.ctx().request_repaint_after_secs(((1.0 - phase.fract()) / 2.0) as f32);
     }
     if app.is_playing() {
         let x = x_of(s, tl, app.position());

@@ -90,6 +90,14 @@ fn command_overrides() -> Arc<Overrides> {
         .clone()
 }
 
+/// One `AppSizes` for every frame's root. `RootEnv::new()` allocates a fresh `Arc` each call, and craft-ui's token
+/// cache keys on that `Arc`'s identity (`Arc::ptr_eq`), so a fresh one each frame missed it every frame and re-resolved
+/// the theme (OKLCH gamut mapping) twice per frame.
+fn root_sizes() -> Arc<craft_theme::AppSizes> {
+    static SIZES: OnceLock<Arc<craft_theme::AppSizes>> = OnceLock::new();
+    Arc::clone(SIZES.get_or_init(|| Arc::new(craft_theme::AppSizes::default())))
+}
+
 impl SoundApp {
     /// The framework's part of `App::raw_input_hook`, once per frame before the first pass: takes what the runtime
     /// gathered since the last frame and gives the coming passes the root values (theme mode, interface scale).
@@ -103,7 +111,8 @@ impl SoundApp {
     fn frame_input(&mut self, _output: FrameOutput) -> FrameInput {
         let mode = if crate::theme::is_light() { craft_theme::Mode::Light } else { craft_theme::Mode::Dark };
         // SoundCraft zooms with Cmd/Ctrl+scroll itself, so a smooth Ctrl+wheel stays a wheel event.
-        let root = RootEnv::new().mode(mode).scale(Scale::new(self.extra.applied_scale())).ctrl_wheel_pinch(false);
+        let mut root = RootEnv::new().mode(mode).scale(Scale::new(self.extra.applied_scale())).ctrl_wheel_pinch(false);
+        root.sizes = root_sizes();
         FrameInput::new(root).commands(CommandInput::new().overrides(command_overrides())).host(Arc::clone(&self.framework_host))
     }
 

@@ -84,14 +84,31 @@ impl Autosaver {
 }
 
 impl Drop for Autosaver {
-    /// What was handed over is written, and an open folder stays for the next launch.
+    /// What was handed over is written, and an open folder stays for the next launch. On OpenHarmony, which ends an
+    /// app that stalls while it exits, the wait for that write is bounded ([`EXIT_WAIT`]): past it the thread finishes
+    /// the write on its own for as long as the process lives.
     fn drop(&mut self) {
         drop(self.jobs.take());
         if let Some(t) = self.thread.take() {
+            #[cfg(target_env = "ohos")]
+            {
+                let deadline = Instant::now() + EXIT_WAIT;
+                while !t.is_finished() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                if t.is_finished() {
+                    let _ = t.join();
+                }
+            }
+            #[cfg(not(target_env = "ohos"))]
             let _ = t.join();
         }
     }
 }
+
+/// How long dropping an [`Autosaver`] waits for its last write on OpenHarmony.
+#[cfg(target_env = "ohos")]
+const EXIT_WAIT: Duration = Duration::from_secs(1);
 
 /// The writer thread.
 struct Writer {

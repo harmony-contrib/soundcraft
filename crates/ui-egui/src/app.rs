@@ -343,7 +343,16 @@ impl SoundApp {
         // egui 0.37 schedules the delay as given (it no longer subtracts the predicted frame time),
         // so ask for the real interval instead of adding that time back.
         let editors = self.player.as_ref().is_some_and(Player::any_editor_open);
+        #[cfg(not(target_env = "ohos"))]
         ctx.request_repaint_after_secs(if editors { 0.03 } else { 1.0 });
+        // OpenHarmony has no menu bar to serve and wakes the app for its input: an idle window sleeps until the
+        // two-minute autosave is due with something to write, instead of repainting every second.
+        #[cfg(target_env = "ohos")]
+        if editors {
+            ctx.request_repaint_after_secs(0.03);
+        } else if let Some(wait) = self.autosave_wait() {
+            ctx.request_repaint_after_secs(wait);
+        }
         crate::control::drain_screenshots(self, ctx);
         if crate::control::screenshots_need_paint(self) {
             // An admitted capture that has not reached a UI pass needs an explicit hidden paint;
