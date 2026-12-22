@@ -2376,3 +2376,29 @@ fn short_track_name_is_centered_and_long_name_is_left_aligned() {
     let first_center_x = first_pos.x + first_size.x * 0.5;
     assert!((first_center_x - (r0.min.x + 64.5)).abs() <= 0.1, "short name should be centered (center was at {first_center_x})");
 }
+
+/// A touch lift ends the press and the pointer in one batch, so the frame that finishes a Zoom drag
+/// has no pointer position left; the zoom box must still use the last position it was dragged to.
+#[test]
+fn a_zoom_box_drag_zooms_where_the_touch_was_released_without_a_pointer() {
+    let mut h = harness(4);
+    let tl = timeline(&h);
+    h.state_mut().engine.execute("edit.tool", &json!({"tool": "zoom"})).unwrap();
+    h.step();
+    let from = pos2(tl.min.x + 60.0, row(&h, 0).min.y + 10.0);
+    let to = from + vec2(200.0, 0.0);
+    let before = h.state().engine.session().edit.zoom.samples_per_px;
+    h.hover_at(from);
+    h.drag_at(from);
+    h.hover_at(from + vec2(80.0, 0.0));
+    h.step();
+    assert!(matches!(h.state().gesture, Some(Gesture::ZoomBox { .. })), "the zoom tool starts a zoom box");
+    h.hover_at(to);
+    h.step();
+    let cancel = Default::default();
+    h.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: cancel });
+    h.event(egui::Event::PointerGone);
+    h.step();
+    assert!(h.state().gesture.is_none(), "the zoom gesture ends on release");
+    assert!(h.state().engine.session().edit.zoom.samples_per_px < before, "the view zoomed in to the dragged box");
+}
