@@ -133,6 +133,7 @@ pub(super) fn drive_drag(app: &mut SoundApp, ctx: &egui::Context) {
                 }
             }
         }
+        Some(Gesture::ZoomBox { end, .. }) => *end = Some(p.x),
         _ => {}
     }
     if invalid_fade {
@@ -191,10 +192,11 @@ fn finish_drag(app: &mut SoundApp, s: &Session, tl: Rect, p: Option<Pos2>) {
                 }
             }
         }
-        Some(Gesture::ZoomBox { start }) => {
-            let Some(p) = p else { return };
-            let a = sample_at(s, tl, start.min(p.x));
-            let b = sample_at(s, tl, start.max(p.x));
+        Some(Gesture::ZoomBox { start, end }) => {
+            // A touch lift sends the release and PointerGone together, so the pointer has no position left here; use where the drag was last seen.
+            let Some(x) = p.map(|p| p.x).or(end) else { return };
+            let a = sample_at(s, tl, start.min(x));
+            let b = sample_at(s, tl, start.max(x));
             if b > a {
                 let spp = ((b - a) as f64 / f64::from(tl.width())).max(0.25);
                 let _ = app.run("view.zoom_set", json!({"samples_per_px": spp}));
